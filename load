@@ -1,695 +1,970 @@
-local Players = game:GetService("Players")
-local TweenService = game:GetService("TweenService")
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
+--[[
+    ORI OFFICIAL  |  Christmas Loading Screen
+    -----------------------------------------------------------------
+    Paste this into your executor and run it.
+
+    Detects automatically:
+      * your avatar (headshot)      * display name / username / id
+      * the game you are playing    * players, place id, fps, executor
+
+    Loading bar:  0% -> 99% in 30 seconds, then it stays on 99% for
+    8 minutes (480s) before finishing. Change it in CONFIG below.
+
+    Put your own script inside OnFinish, for example:
+        OnFinish = function()
+            loadstring(game:HttpGet("https://your-link/main.lua"))()
+        end
+]]
+
+local CONFIG = {
+	Title       = "Ori Official",
+	Tagline     = "MERRY CHRISTMAS EDITION",
+	FillTime    = 30,    -- seconds to reach HoldPercent
+	HoldPercent = 99,    -- the bar stalls on this number...
+	HoldTime    = 480,   -- ...for this many seconds (8 minutes)
+	SnowFlakes  = 55,    -- lower this on weak devices
+	AllowClose  = true,  -- shows the X button (top right)
+	OnFinish    = function()
+		-- your main script goes here
+	end,
+}
+
+-- ================================================================
+--  SERVICES / ENV
+-- ================================================================
+local Players            = game:GetService("Players")
+local TweenService       = game:GetService("TweenService")
+local RunService         = game:GetService("RunService")
+local MarketplaceService = game:GetService("MarketplaceService")
+
+local env = (getgenv and getgenv()) or _G
+
+-- remove an older copy if the script is executed twice
+if env.OriLoader and env.OriLoader.Destroy then
+	pcall(env.OriLoader.Destroy)
+end
+
+if not game:IsLoaded() then
+	game.Loaded:Wait()
+end
+
 local LocalPlayer = Players.LocalPlayer
-local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
---=====================================================================
--- 1. CONFIGURATION (Kurumi Mobile Edition with Full Player Info)
---=====================================================================
-local Config = {
-    version = "2.6.7-KURUMI",
-    edition = "HALLOWEEN",
-    durations = {
-        boot = 1.8,     
-        glide = 60,     
-        stall = 540,    
-    },
-    thoughts = {
-        minDelay = 0.4,
-        maxDelay = 1.1,
-    },
-    theme = "HALLOWEEN",
-    window = {
-        width = 340,
-        height = 230,
-    },
-    demo = {
-        timeScale = 1,
-    },
+while not LocalPlayer do
+	task.wait()
+	LocalPlayer = Players.LocalPlayer
+end
+
+math.randomseed(tick())
+
+-- ================================================================
+--  THEME
+-- ================================================================
+local C = {
+	BgTop  = Color3.fromRGB(6, 14, 32),
+	BgBot  = Color3.fromRGB(13, 44, 50),
+	Card   = Color3.fromRGB(11, 20, 38),
+	Red    = Color3.fromRGB(229, 57, 70),
+	Green  = Color3.fromRGB(52, 178, 102),
+	Gold   = Color3.fromRGB(255, 209, 102),
+	Snow   = Color3.fromRGB(241, 248, 255),
+	Muted  = Color3.fromRGB(150, 170, 196),
+	Blue   = Color3.fromRGB(94, 168, 255),
+	White  = Color3.new(1, 1, 1),
 }
---=====================================================================
--- 2. PALETTES
---=====================================================================
-local Palettes = {
-    HALLOWEEN = {
-        name = "Halloween",
-        ink = Color3.fromRGB(9, 7, 13),
-        panel = Color3.fromRGB(19, 15, 26),
-        panelSoft = Color3.fromRGB(27, 21, 35),
-        stroke = Color3.fromRGB(255, 136, 61),
-        ember = Color3.fromRGB(255, 122, 47),
-        emberSoft = Color3.fromRGB(255, 186, 126),
-        hydro = Color3.fromRGB(111, 227, 255),
-        ecto = Color3.fromRGB(182, 255, 155),
-        violet = Color3.fromRGB(167, 139, 250),
-        text = Color3.fromRGB(248, 241, 232),
-        muted = Color3.fromRGB(158, 148, 172),
-    },
+
+local FULL = UDim.new(1, 0)
+
+local LOADING_MESSAGES = {
+	"Please Wait",
+	"Loading Assets",
+	"Unwrapping resources",
+	"Decorating the tree",
+	"Checking the naughty list",
+	"Fetching game data",
+	"Hanging the lights",
+	"Syncing with the North Pole",
 }
-local Theme = Palettes[Config.theme]
---=====================================================================
--- 3. THOUGHT LIBRARY
---=====================================================================
-local Thoughts = {
-    BOOT = {
-        "🎃 Lighting the first candle...",
-        "🕯️ Opening a channel to the Kurumi core...",
-        "👻 Asking the veil very politely to move...",
-        "🌊 Priming 4,096 shadow threads...",
-        "🦇 Checking for bats in the render pipeline...",
-        "🔮 Reading the room. It is haunted.",
-        "💎 Verifying the midnight license...",
-        "🛡️ Sealing the script inside a salt circle...",
-        "📡 Handshaking with Kurumi Cloud...",
-        "🕸️ Sweeping two centuries of dust off the UI...",
-    },
-    GLIDE = {
-        "🌊 Glide engaged. Let the shadows carry you.",
-        "🛡️ Smoothing the frame buffer with a silk broom...",
-        "⚡ Overclocking the ember lanterns...",
-        "🌀 Recalibrating time-logic...",
-        "📡 Syncing packet headers with the spirit world...",
-        "🎃 Carving three more pumpkins for luck...",
-        "🔍 Scanning server side-channels...",
-        "💠 Applying luxury UI assets...",
-        "🕯️ Candle count stable: 6 / 9.",
-        "🌊 Cleaning temporary caches...",
-        "🦇 A bat crossed the packet stream. Retrying...",
-        "⚰️ Burying stale yields in the graveyard...",
-        "🌀 Rotating encryption keys...",
-        "🔍 Checking the integrity of the game client...",
-        "💎 Premium access granted. Do not tell the skeletons.",
-        "⏳ Approaching the sacred 99%...",
-    },
-    STALL = {
-        "🌀 Almost like an AI is thinking... finalizing.",
-        "🎃 Patching pumpkin firmware v6.6.6...",
-        "🦇 Counting bats in the server room: 1,024...",
-        "👻 Polishing spectral shaders to a mirror finish...",
-        "⏳ 99.42% — the last percent is a haunted house.",
-        "🕯️ Lighting the seventh candle. Patience, traveler.",
-        "🌊 Kurumi thread humming at 0.8 chilly...",
-        "🩸 Checking the mirror dimension for lost frames...",
-        "⚰️ Putting stale loops to rest. They stay buried.",
-        "🕸️ De-webbing the render pipeline...",
-        "🔮 Scrying the server for three missing frames...",
-        "🍬 Unwrapping candy-coded modules...",
-        "🛡️ Verifying license signature against the moon...",
-        "📡 Handshaking with the Kurumi Cloud again...",
-        "⚡ Compiling 4,096 shadow shaders...",
-        "🧩 Rebuilding the bone bridge, one rib at a time...",
-        "💠 Checking cache integrity. Cache is spooky but valid.",
-        "🌙 Moonlight absorption: nominal.",
-        "🔍 Auditing anti-cheat behavior, respectfully...",
-        "🎃 Pumpkin telemetry uploaded. No gourds harmed.",
-        "🌀 Defragmenting haunted modules...",
-        "👻 Ghost thread detected. Offering it a chair.",
-        "🦇 Bat-scanning memory regions for cobwebs...",
-        "⏳ 99.71% — the candles are still lit.",
-        "💎 Watermarking this session with a tiny skull...",
-        "🕯️ Ninth candle is warming up...",
-        "🌊 Streaming shadow packets uphill. Show-offs.",
-        "⚰️ Coffin cache cleared. Closed casket only.",
-        "🔍 Fetching player metadata from the crypt...",
-        "🍂 Sweeping autumn leaves out of the event queue...",
-        "📡 Listening for a heartbeat in the API...",
-        "🛡️ Shielding script threads from seasonal curses...",
-        "⚡ Boosting response time by one full pumpkin...",
-        "🌀 The last 1% is where legends wait.",
-        "👻 Invisible progress is still progress.",
-        "🎃 Kurumi is thinking. She does not need our help.",
-        "🕸️ Untangling the web of dependencies...",
-        "🌊 Shadow glide complete. Now we haunt politely.",
-        "🔮 The runes say 99.96%. The runes are dramatic.",
-        "💎 Verifying that your patience is premium-grade...",
-    },
-    COMPLETE = {
-        "🎃 Success. Welcome, the veil is open.",
-        "🕯️ All nine candles are burning.",
-        "👻 The ritual is complete. The ghosts are fans now.",
-        "💎 Kurumi core stable. Ember core fabulous.",
-        "🌊 100%. Thank you for waiting with us.",
-        "🦇 Logging out before the bats notice us.",
-    },
+
+local HOLD_MESSAGES = {
+	"Please Wait",
+	"Finalizing assets",
+	"Santa is checking it twice",
+	"Almost there, hang tight",
+	"Wrapping the last present",
+	"Still loading, please wait",
 }
---=====================================================================
--- 4. HELPERS
---=====================================================================
-local function make(className, props, parent)
-    local instance = Instance.new(className)
-    for key, value in pairs(props or {}) do
-        instance[key] = value
-    end
-    if parent then
-        instance.Parent = parent
-    end
-    return instance
-end
-local function addCorner(instance, radius)
-    return make("UICorner", { CornerRadius = UDim.new(0, radius) }, instance)
-end
-local function addStroke(instance, color, thickness, transparency)
-    return make("UIStroke", {
-        Color = color,
-        Thickness = thickness or 1,
-        Transparency = transparency or 0,
-        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-    }, instance)
-end
-local function addGradient(instance, colors, rotation)
-    local keypoints = {}
-    for index, color in ipairs(colors) do
-        local alpha = (#colors == 1) and 0 or (index - 1) / (#colors - 1)
-        keypoints[index] = ColorSequenceKeypoint.new(alpha, color)
-    end
-    return make("UIGradient", {
-        Color = ColorSequence.new(keypoints),
-        Rotation = rotation or 0,
-    }, instance)
-end
-local function copyList(source)
-    local result = {}
-    for index, value in ipairs(source) do
-        result[index] = value
-    end
-    return result
-end
-local function shuffled(source)
-    local copy = copyList(source)
-    for index = #copy, 2, -1 do
-        local randomIndex = math.random(1, index)
-        copy[index], copy[randomIndex] = copy[randomIndex], copy[index]
-    end
-    return copy
-end
-local function thumbnailFor(player)
-    local fallback = string.format(
-        "rbxthumb://type=AvatarHeadShot&id=%d&w=420&h=420",
-        player.UserId
-    )
-    local ok, result = pcall(function()
-        return Players:GetUserThumbnailAsync(
-            player.UserId,
-            Enum.ThumbnailType.HeadShot,
-            Enum.ThumbnailSize.Size420x420
-        )
-    end)
-    if ok and type(result) == "string" then
-        return result
-    end
-    return fallback
-end
-local function createThoughtStream(pool, onThought)
-    local bag = {}
-    local last = nil
-    local stream = { delivered = 0 }
-    local function refill()
-        bag = shuffled(pool)
-        if last and #bag > 1 and bag[1] == last then
-            bag[1], bag[2] = bag[2], bag[1]
-        end
-    end
-    function stream.next()
-        if #bag == 0 then
-            refill()
-        end
-        local thought = table.remove(bag, 1)
-        last = thought
-        stream.delivered = stream.delivered + 1
-        if onThought then
-            onThought(thought)
-        end
-        return thought
-    end
-    return stream
-end
-local function safeDestroy(instance)
-    if instance and instance.Parent then
-        instance:Destroy()
-    end
-end
---=====================================================================
--- 5. BUILD THE WINDOW
---=====================================================================
-safeDestroy(PlayerGui:FindFirstChild("KurumiHalloween"))
-local screenGui = make("ScreenGui", {
-    Name = "KurumiHalloween",
-    ResetOnSpawn = false,
-    IgnoreGuiInset = true,
-    DisplayOrder = 99,
-    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-}, PlayerGui)
 
-local anchor = make("Frame", {
-    Name = "FloatAnchor",
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    Position = UDim2.new(0.5, 0, 0.5, 0),
-    Size = UDim2.new(0, Config.window.width, 0, Config.window.height),
-    BackgroundTransparency = 1,
-}, screenGui)
+-- ================================================================
+--  HELPERS
+-- ================================================================
+local function new(class, props, parent)
+	local obj = Instance.new(class)
+	if props then
+		for k, v in pairs(props) do
+			obj[k] = v
+		end
+	end
+	if parent then
+		obj.Parent = parent
+	end
+	return obj
+end
 
-local card = make("CanvasGroup", {
-    Name = "Card",
-    Size = UDim2.new(1, 0, 1, 0),
-    BackgroundColor3 = Theme.ink,
-    BackgroundTransparency = 0.02,
-    BorderSizePixel = 0,
-    GroupTransparency = 0,
-    ClipsDescendants = false,
-}, anchor)
-addCorner(card, 18)
-local cardStroke = addStroke(card, Theme.stroke, 1.2, 0.55)
-addGradient(cardStroke, { Theme.ember, Theme.violet, Theme.hydro }, 25)
+local function round(obj, radius)
+	return new("UICorner", { CornerRadius = radius or UDim.new(0, 8) }, obj)
+end
 
-local edge = make("Frame", {
-    Size = UDim2.new(1, -24, 0, 2),
-    Position = UDim2.new(0, 12, 0, 0),
-    BackgroundColor3 = Theme.ember,
-    BorderSizePixel = 0,
+local function outline(obj, color, thickness, transparency)
+	return new("UIStroke", {
+		Color = color,
+		Thickness = thickness or 1,
+		Transparency = transparency or 0,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	}, obj)
+end
+
+local function gradient(obj, colors, rotation)
+	return new("UIGradient", { Color = colors, Rotation = rotation or 0 }, obj)
+end
+
+local function label(props, parent)
+	local base = {
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Font = Enum.Font.GothamBold,
+		TextSize = 14,
+		TextColor3 = C.Snow,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		Text = "",
+	}
+	for k, v in pairs(props) do
+		base[k] = v
+	end
+	return new("TextLabel", base, parent)
+end
+
+local function fmtTime(seconds)
+	seconds = math.max(0, math.floor(seconds))
+	return string.format("%02d:%02d", math.floor(seconds / 60), seconds % 60)
+end
+
+local rainbow = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, C.Red),
+	ColorSequenceKeypoint.new(0.33, C.Gold),
+	ColorSequenceKeypoint.new(0.66, C.Green),
+	ColorSequenceKeypoint.new(1, C.Red),
+})
+
+-- ================================================================
+--  GUI ROOT
+-- ================================================================
+local gui = new("ScreenGui", {
+	Name = "OriOfficial" .. tostring(math.random(1000, 9999)),
+	ResetOnSpawn = false,
+	IgnoreGuiInset = true,
+	DisplayOrder = 2147483647,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+})
+
+local function mount(g)
+	if syn and syn.protect_gui then
+		pcall(syn.protect_gui, g)
+	end
+	local ok = false
+	if gethui then
+		ok = pcall(function()
+			g.Parent = gethui()
+		end)
+	end
+	if not ok or not g.Parent then
+		ok = pcall(function()
+			g.Parent = game:GetService("CoreGui")
+		end)
+	end
+	if not ok or not g.Parent then
+		g.Parent = LocalPlayer:WaitForChild("PlayerGui")
+	end
+end
+
+local root = new("CanvasGroup", {
+	Name = "Root",
+	Size = UDim2.fromScale(1, 1),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	GroupTransparency = 1,
+}, gui)
+
+-- background ---------------------------------------------------
+local bg = new("Frame", {
+	Name = "Background",
+	Size = UDim2.fromScale(1, 1),
+	BackgroundColor3 = C.White,
+	BorderSizePixel = 0,
+	ZIndex = 1,
+}, root)
+gradient(bg, ColorSequence.new(C.BgTop, C.BgBot), 90)
+
+-- stars + snow -------------------------------------------------
+local sky = new("Frame", {
+	Name = "Sky",
+	Size = UDim2.fromScale(1, 1),
+	BackgroundTransparency = 1,
+	ZIndex = 2,
+}, root)
+
+local stars = {}
+for i = 1, 30 do
+	local s = math.random(2, 3)
+	local star = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(math.random(), math.random() * 0.55),
+		Size = UDim2.fromOffset(s, s),
+		BackgroundColor3 = C.Snow,
+		BorderSizePixel = 0,
+	}, sky)
+	round(star, FULL)
+	stars[i] = { obj = star, phase = math.random() * 6.28, rate = 1 + math.random() * 2 }
+end
+
+local flakes = {}
+for i = 1, CONFIG.SnowFlakes do
+	local size = math.random(3, 9)
+	local obj = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(size, size),
+		BackgroundColor3 = C.Snow,
+		BackgroundTransparency = 0.15 + math.random() * 0.45,
+		BorderSizePixel = 0,
+	}, sky)
+	round(obj, FULL)
+	flakes[i] = {
+		obj = obj,
+		x = math.random(),
+		y = math.random(),
+		speed = 0.05 + (size / 9) * 0.1 + math.random() * 0.03,
+		freq = 0.6 + math.random() * 1.2,
+		phase = math.random() * 6.28,
+		amp = 0.004 + math.random() * 0.012,
+	}
+end
+
+-- snowy hills + decorations ------------------------------------
+local ground = new("Frame", {
+	Name = "Ground",
+	Size = UDim2.fromScale(1, 1),
+	BackgroundTransparency = 1,
+	ZIndex = 3,
+}, root)
+
+local hills = {
+	{ x = 0.10, w = 0.55, up = 58, col = Color3.fromRGB(186, 208, 232) },
+	{ x = 0.88, w = 0.55, up = 64, col = Color3.fromRGB(186, 208, 232) },
+	{ x = 0.50, w = 1.30, up = 30, col = Color3.fromRGB(225, 238, 250) },
+	{ x = 0.20, w = 0.60, up = 22, col = C.Snow },
+	{ x = 0.82, w = 0.60, up = 16, col = C.Snow },
+}
+for _, h in ipairs(hills) do
+	local f = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(h.x, 0, 1, -h.up),
+		Size = UDim2.new(h.w, 0, 0, 150),
+		BackgroundColor3 = h.col,
+		BorderSizePixel = 0,
+	}, ground)
+	round(f, UDim.new(0.5, 0))
+end
+
+local decor = {
+	{ "🎄", 0.06, 84, -30 },
+	{ "🎄", 0.94, 84, -34 },
+	{ "🎁", 0.14, 38, -26 },
+	{ "🎁", 0.86, 38, -22 },
+	{ "⛄", 0.025, 46, -22 },
+}
+for _, d in ipairs(decor) do
+	label({
+		Text = d[1],
+		TextSize = d[3],
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(d[2], 0, 1, d[4]),
+		Size = UDim2.fromOffset(d[3] + 20, d[3] + 10),
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Font = Enum.Font.Gotham,
+		ZIndex = 4,
+	}, ground)
+end
+
+-- christmas lights ---------------------------------------------
+local lights = new("Frame", {
+	Name = "Lights",
+	Size = UDim2.new(1, 0, 0, 70),
+	BackgroundTransparency = 1,
+	ZIndex = 5,
+}, root)
+
+local function wireY(t)
+	return 8 + math.abs(math.sin(t * math.pi * 5)) * 22
+end
+
+for i = 0, 240 do
+	local t = i / 240
+	new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(t, 0, 0, wireY(t)),
+		Size = UDim2.fromOffset(9, 3),
+		BackgroundColor3 = Color3.fromRGB(29, 74, 56),
+		BorderSizePixel = 0,
+	}, lights)
+end
+
+local bulbPalette = { C.Red, C.Gold, C.Green, C.Blue }
+local bulbs = {}
+local BULB_COUNT = 22
+for i = 1, BULB_COUNT do
+	local t = i / (BULB_COUNT + 1)
+	local y = wireY(t)
+	local col = bulbPalette[(i % #bulbPalette) + 1]
+
+	local glow = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(t, 0, 0, y + 11),
+		Size = UDim2.fromOffset(32, 32),
+		BackgroundColor3 = col,
+		BackgroundTransparency = 0.8,
+		BorderSizePixel = 0,
+	}, lights)
+	round(glow, FULL)
+
+	new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(t, 0, 0, y - 1),
+		Size = UDim2.fromOffset(6, 6),
+		BackgroundColor3 = Color3.fromRGB(34, 34, 40),
+		BorderSizePixel = 0,
+	}, lights)
+
+	local bulb = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(t, 0, 0, y + 3),
+		Size = UDim2.fromOffset(11, 16),
+		BackgroundColor3 = col,
+		BorderSizePixel = 0,
+	}, lights)
+	round(bulb, UDim.new(0.5, 0))
+
+	bulbs[i] = { bulb = bulb, glow = glow, phase = i * 0.9 }
+end
+
+-- ================================================================
+--  CENTER CONTENT
+-- ================================================================
+local container = new("Frame", {
+	Name = "Container",
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(0.5, 0, 0.6, 14),
+	Size = UDim2.fromOffset(560, 490),
+	BackgroundTransparency = 1,
+	ZIndex = 6,
+}, root)
+local uiScale = new("UIScale", {}, container)
+
+-- title --------------------------------------------------------
+label({
+	Text = CONFIG.Title,
+	Font = Enum.Font.GothamBlack,
+	TextSize = 60,
+	TextColor3 = Color3.new(0, 0, 0),
+	TextTransparency = 0.65,
+	TextXAlignment = Enum.TextXAlignment.Center,
+	Position = UDim2.fromOffset(0, 5),
+	Size = UDim2.new(1, 0, 0, 72),
+}, container)
+
+local title = label({
+	Text = CONFIG.Title,
+	Font = Enum.Font.GothamBlack,
+	TextSize = 60,
+	TextColor3 = C.White,
+	TextXAlignment = Enum.TextXAlignment.Center,
+	Position = UDim2.fromOffset(0, 0),
+	Size = UDim2.new(1, 0, 0, 72),
+	ZIndex = 2,
+}, container)
+local titleGrad = gradient(title, ColorSequence.new({
+	ColorSequenceKeypoint.new(0, C.Red),
+	ColorSequenceKeypoint.new(0.25, C.Snow),
+	ColorSequenceKeypoint.new(0.5, C.Green),
+	ColorSequenceKeypoint.new(0.75, C.Snow),
+	ColorSequenceKeypoint.new(1, C.Red),
+}), 0)
+
+local tagline = label({
+	Text = "❄  " .. CONFIG.Tagline .. "  ❄",
+	TextSize = 14,
+	TextColor3 = C.Gold,
+	TextXAlignment = Enum.TextXAlignment.Center,
+	Position = UDim2.fromOffset(0, 74),
+	Size = UDim2.new(1, 0, 0, 22),
+}, container)
+
+-- card ---------------------------------------------------------
+local card = new("Frame", {
+	Name = "Card",
+	Position = UDim2.fromOffset(0, 112),
+	Size = UDim2.new(1, 0, 0, 298),
+	BackgroundColor3 = C.Card,
+	BackgroundTransparency = 0.1,
+	BorderSizePixel = 0,
+}, container)
+round(card, UDim.new(0, 20))
+local cardStroke = outline(card, C.White, 2, 0)
+local cardStrokeGrad = gradient(cardStroke, rainbow, 0)
+
+-- avatar -------------------------------------------------------
+local avatarRing = new("Frame", {
+	Position = UDim2.fromOffset(22, 22),
+	Size = UDim2.fromOffset(84, 84),
+	BackgroundColor3 = C.Card,
+	BorderSizePixel = 0,
 }, card)
-addGradient(edge, { Theme.ember, Theme.violet, Theme.hydro }, 0)
---=====================================================================
--- 6. HEADER (Draggable, No Buttons)
---=====================================================================
-local topBar = make("Frame", {
-    Name = "TopBar",
-    Size = UDim2.new(1, 0, 0, 42),
-    BackgroundTransparency = 1,
-    ZIndex = 5,
-}, card)
+round(avatarRing, FULL)
+local ringStroke = outline(avatarRing, C.White, 3, 0)
+local ringGrad = gradient(ringStroke, rainbow, 0)
 
-local logo = make("Frame", {
-    Size = UDim2.new(0, 24, 0, 24),
-    Position = UDim2.new(0, 10, 0, 9),
-    BackgroundColor3 = Theme.ember,
-    BorderSizePixel = 0,
-}, topBar)
-addCorner(logo, 7)
-addGradient(logo, { Theme.ember, Theme.violet }, 35)
-addStroke(logo, Theme.emberSoft, 1, 0.6)
-make("TextLabel", {
-    Size = UDim2.new(1, 0, 1, 0),
-    BackgroundTransparency = 1,
-    Text = "🎃",
-    TextSize = 12,
-    Font = Enum.Font.GothamBold,
-}, logo)
-
-make("TextLabel", {
-    Size = UDim2.new(0, 140, 0, 14),
-    Position = UDim2.new(0, 40, 0, 8),
-    BackgroundTransparency = 1,
-    Text = "KURUMI",
-    TextColor3 = Theme.text,
-    TextSize = 11,
-    Font = Enum.Font.GothamBold,
-    TextXAlignment = Enum.TextXAlignment.Left,
-}, topBar)
-
-make("TextLabel", {
-    Size = UDim2.new(0, 180, 0, 12),
-    Position = UDim2.new(0, 40, 0, 22),
-    BackgroundTransparency = 1,
-    Text = "KURUMI  ·  HALLOWEEN",
-    TextColor3 = Theme.muted,
-    TextSize = 7,
-    Font = Enum.Font.GothamMedium,
-    TextXAlignment = Enum.TextXAlignment.Left,
-}, topBar)
-
-make("Frame", {
-    Size = UDim2.new(1, -20, 0, 1),
-    Position = UDim2.new(0, 10, 0, 41),
-    BackgroundColor3 = Theme.text,
-    BackgroundTransparency = 0.9,
-    BorderSizePixel = 0,
-}, card)
---=====================================================================
--- 7. CONTENT (Profile, Live Badge, Thoughts, Progress)
---=====================================================================
-local content = make("Frame", {
-    Name = "Content",
-    Size = UDim2.new(1, 0, 1, -42),
-    Position = UDim2.new(0, 0, 0, 42),
-    BackgroundTransparency = 1,
-}, card)
-
--- Avatar Profile
-local avatarRing = make("Frame", {
-    Size = UDim2.new(0, 44, 0, 44),
-    Position = UDim2.new(0, 12, 0, 10),
-    BackgroundColor3 = Theme.ember,
-    BorderSizePixel = 0,
-}, content)
-addCorner(avatarRing, 999)
-addGradient(avatarRing, { Theme.ember, Theme.violet, Theme.hydro }, 45)
-
-local avatarInner = make("Frame", {
-    Size = UDim2.new(1, -3, 1, -3),
-    Position = UDim2.new(0, 1.5, 0, 1.5),
-    BackgroundColor3 = Theme.panel,
-    BorderSizePixel = 0,
+local avatar = new("ImageLabel", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.new(1, -10, 1, -10),
+	BackgroundColor3 = Color3.fromRGB(30, 44, 70),
+	BorderSizePixel = 0,
+	Image = "rbxasset://textures/ui/GuiImagePlaceholder.png",
+	ScaleType = Enum.ScaleType.Crop,
 }, avatarRing)
-addCorner(avatarInner, 999)
+round(avatar, FULL)
 
-local avatar = make("ImageLabel", {
-    Size = UDim2.new(1, -3, 1, -3),
-    Position = UDim2.new(0, 1.5, 0, 1.5),
-    BackgroundTransparency = 1,
-    Image = thumbnailFor(LocalPlayer),
-    ScaleType = Enum.ScaleType.Crop,
-}, avatarInner)
-addCorner(avatar, 999)
-addStroke(avatar, Theme.ink, 2, 0.2)
+-- santa hat on the avatar
+local function hatPiece(props)
+	props.AnchorPoint = Vector2.new(0.5, 0.5)
+	props.BorderSizePixel = 0
+	props.Rotation = -16
+	props.ZIndex = 3
+	return new("Frame", props, card)
+end
+round(hatPiece({ Position = UDim2.fromOffset(62, 25), Size = UDim2.fromOffset(52, 30), BackgroundColor3 = C.Red }), UDim.new(0, 15))
+round(hatPiece({ Position = UDim2.fromOffset(50, 12), Size = UDim2.fromOffset(30, 22), BackgroundColor3 = C.Red }), UDim.new(0, 11))
+round(hatPiece({ Position = UDim2.fromOffset(65, 40), Size = UDim2.fromOffset(68, 14), BackgroundColor3 = C.Snow }), UDim.new(0, 7))
+round(hatPiece({ Position = UDim2.fromOffset(38, 11), Size = UDim2.fromOffset(15, 15), BackgroundColor3 = C.Snow }), FULL)
 
-make("TextLabel", {
-    Size = UDim2.new(0, 140, 0, 18),
-    Position = UDim2.new(0, 64, 0, 11),
-    BackgroundTransparency = 1,
-    Text = LocalPlayer.DisplayName,
-    TextColor3 = Theme.text,
-    TextSize = 13,
-    Font = Enum.Font.GothamBold,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    TextTruncate = Enum.TextTruncate.AtEnd,
-}, content)
+-- player info --------------------------------------------------
+label({
+	Text = "WELCOME BACK",
+	TextSize = 12,
+	TextColor3 = C.Gold,
+	Position = UDim2.fromOffset(124, 26),
+	Size = UDim2.new(1, -146, 0, 16),
+}, card)
 
-make("TextLabel", {
-    Size = UDim2.new(0, 140, 0, 14),
-    Position = UDim2.new(0, 64, 0, 27),
-    BackgroundTransparency = 1,
-    Text = "kurumi.witch",
-    TextColor3 = Theme.muted,
-    TextSize = 8,
-    Font = Enum.Font.GothamMedium,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    TextTruncate = Enum.TextTruncate.AtEnd,
-}, content)
+label({
+	Text = LocalPlayer.DisplayName,
+	Font = Enum.Font.GothamBlack,
+	TextSize = 28,
+	Position = UDim2.fromOffset(124, 42),
+	Size = UDim2.new(1, -146, 0, 36),
+	TextTruncate = Enum.TextTruncate.AtEnd,
+}, card)
 
--- Live Status Badge ("LICENSED")
-local licensed = make("Frame", {
-    Size = UDim2.new(0, 78, 0, 20),
-    Position = UDim2.new(1, -90, 0, 22),
-    BackgroundColor3 = Theme.ecto,
-    BackgroundTransparency = 0.9,
-    BorderSizePixel = 0,
-}, content)
-addCorner(licensed, 999)
-addStroke(licensed, Theme.ecto, 1, 0.7)
+label({
+	Text = "@" .. LocalPlayer.Name .. "   |   ID " .. tostring(LocalPlayer.UserId),
+	Font = Enum.Font.Gotham,
+	TextSize = 14,
+	TextColor3 = C.Muted,
+	Position = UDim2.fromOffset(124, 78),
+	Size = UDim2.new(1, -146, 0, 18),
+	TextTruncate = Enum.TextTruncate.AtEnd,
+}, card)
 
-local liveDot = make("Frame", {
-    Size = UDim2.new(0, 5, 0, 5),
-    Position = UDim2.new(0, 8, 0.5, -2),
-    BackgroundColor3 = Theme.ecto,
-    BorderSizePixel = 0,
-}, licensed)
-addCorner(liveDot, 999)
+label({
+	Text = "Account age: " .. tostring(LocalPlayer.AccountAge) .. " days",
+	Font = Enum.Font.Gotham,
+	TextSize = 13,
+	TextColor3 = C.Muted,
+	Position = UDim2.fromOffset(124, 96),
+	Size = UDim2.new(1, -146, 0, 16),
+}, card)
 
-make("TextLabel", {
-    Size = UDim2.new(1, -15, 1, 0),
-    Position = UDim2.new(0, 15, 0, 0),
-    BackgroundTransparency = 1,
-    Text = "LICENSED",
-    TextColor3 = Theme.ecto,
-    TextSize = 7,
-    Font = Enum.Font.GothamBold,
-    TextXAlignment = Enum.TextXAlignment.Left,
-}, licensed)
+-- game panel ---------------------------------------------------
+local gamePanel = new("Frame", {
+	Position = UDim2.fromOffset(22, 126),
+	Size = UDim2.new(1, -44, 0, 60),
+	BackgroundColor3 = C.White,
+	BackgroundTransparency = 0.94,
+	BorderSizePixel = 0,
+}, card)
+round(gamePanel, UDim.new(0, 14))
+outline(gamePanel, C.White, 1, 0.88)
 
--- Status Card (Thought Stream)
-local statusCard = make("Frame", {
-    Size = UDim2.new(1, -24, 0, 56),
-    Position = UDim2.new(0, 12, 0, 60),
-    BackgroundColor3 = Theme.panelSoft,
-    BackgroundTransparency = 0.15,
-    BorderSizePixel = 0,
-}, content)
-addCorner(statusCard, 10)
-addStroke(statusCard, Theme.stroke, 1, 0.86)
+label({
+	Text = "🎮",
+	TextSize = 28,
+	Font = Enum.Font.Gotham,
+	TextXAlignment = Enum.TextXAlignment.Center,
+	Position = UDim2.fromOffset(12, 0),
+	Size = UDim2.new(0, 38, 1, 0),
+}, gamePanel)
 
-make("TextLabel", {
-    Size = UDim2.new(0, 150, 0, 10),
-    Position = UDim2.new(0, 8, 0, 5),
-    BackgroundTransparency = 1,
-    Text = "T H O U G H T   S T R E A M",
-    TextColor3 = Theme.muted,
-    TextSize = 6,
-    Font = Enum.Font.GothamBold,
-    TextXAlignment = Enum.TextXAlignment.Left,
-}, statusCard)
+label({
+	Text = "NOW PLAYING",
+	TextSize = 11,
+	TextColor3 = C.Green,
+	Position = UDim2.fromOffset(60, 10),
+	Size = UDim2.new(1, -150, 0, 14),
+}, gamePanel)
 
-local phaseIndexLabel = make("TextLabel", {
-    Size = UDim2.new(0, 130, 0, 10),
-    Position = UDim2.new(1, -138, 0, 5),
-    BackgroundTransparency = 1,
-    Text = "PHASE I  ·  SUMMONING",
-    TextColor3 = Theme.emberSoft,
-    TextSize = 6,
-    Font = Enum.Font.GothamBold,
-    TextXAlignment = Enum.TextXAlignment.Right,
-}, statusCard)
+local gameLabel = label({
+	Text = "Detecting game...",
+	TextSize = 18,
+	Position = UDim2.fromOffset(60, 25),
+	Size = UDim2.new(1, -150, 0, 24),
+	TextTruncate = Enum.TextTruncate.AtEnd,
+}, gamePanel)
 
-local statusLabel = make("TextLabel", {
-    Size = UDim2.new(1, -16, 0, 28),
-    Position = UDim2.new(0, 8, 0, 18),
-    BackgroundTransparency = 1,
-    Text = "🎃 Lighting the first candle...",
-    TextColor3 = Theme.text,
-    TextSize = 9,
-    Font = Enum.Font.GothamMedium,
-    TextWrapped = true,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    TextYAlignment = Enum.TextYAlignment.Top,
-}, statusCard)
+local live = new("Frame", {
+	AnchorPoint = Vector2.new(1, 0.5),
+	Position = UDim2.new(1, -14, 0.5, 0),
+	Size = UDim2.fromOffset(62, 24),
+	BackgroundColor3 = C.Green,
+	BackgroundTransparency = 0.82,
+	BorderSizePixel = 0,
+}, gamePanel)
+round(live, FULL)
+outline(live, C.Green, 1, 0.4)
+local liveDot = new("Frame", {
+	AnchorPoint = Vector2.new(0, 0.5),
+	Position = UDim2.new(0, 10, 0.5, 0),
+	Size = UDim2.fromOffset(8, 8),
+	BackgroundColor3 = C.Green,
+	BorderSizePixel = 0,
+}, live)
+round(liveDot, FULL)
+label({
+	Text = "LIVE",
+	TextSize = 11,
+	TextColor3 = C.Green,
+	Position = UDim2.fromOffset(24, 0),
+	Size = UDim2.new(1, -24, 1, 0),
+}, live)
 
--- Progress Section
-local percentLabel = make("TextLabel", {
-    Size = UDim2.new(0, 160, 0, 24),
-    Position = UDim2.new(0, 12, 0, 124),
-    BackgroundTransparency = 1,
-    Text = "0.00%",
-    TextColor3 = Theme.ember,
-    TextSize = 20,
-    Font = Enum.Font.Code,
-    TextXAlignment = Enum.TextXAlignment.Left,
-}, content)
-addGradient(percentLabel, { Theme.ember, Theme.emberSoft, Theme.hydro }, 12)
+-- status row ---------------------------------------------------
+local spinner = new("Frame", {
+	Position = UDim2.fromOffset(24, 206),
+	Size = UDim2.fromOffset(20, 20),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+}, card)
+round(spinner, FULL)
+local spinStroke = outline(spinner, C.Gold, 3, 0)
+local spinGrad = new("UIGradient", {
+	Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0),
+		NumberSequenceKeypoint.new(0.5, 0.45),
+		NumberSequenceKeypoint.new(1, 1),
+	}),
+}, spinStroke)
 
-local phasePill = make("Frame", {
-    Size = UDim2.new(0, 90, 0, 18),
-    Position = UDim2.new(1, -102, 0, 127),
-    BackgroundColor3 = Theme.ember,
-    BackgroundTransparency = 0.88,
-    BorderSizePixel = 0,
-}, content)
-addCorner(phasePill, 999)
-addStroke(phasePill, Theme.ember, 1, 0.55)
-local phasePillLabel = make("TextLabel", {
-    Size = UDim2.new(1, 0, 1, 0),
-    BackgroundTransparency = 1,
-    Text = "HYDRO GLIDE",
-    TextColor3 = Theme.emberSoft,
-    TextSize = 6,
-    Font = Enum.Font.GothamBold,
-}, phasePill)
+local STATUS_POS = UDim2.fromOffset(54, 205)
+local statusLabel = label({
+	Text = "Please Wait",
+	TextSize = 17,
+	Position = STATUS_POS,
+	Size = UDim2.new(1, -160, 0, 22),
+}, card)
 
--- Progress Bar Track
-local barTrack = make("Frame", {
-    Size = UDim2.new(1, -24, 0, 8),
-    Position = UDim2.new(0, 12, 0, 154),
-    BackgroundColor3 = Theme.panelSoft,
-    BorderSizePixel = 0,
-}, content)
-addCorner(barTrack, 999)
-addStroke(barTrack, Theme.text, 1, 0.88)
-local barFill = make("Frame", {
-    Size = UDim2.new(0, 0, 1, 0),
-    BackgroundColor3 = Theme.ember,
-    BorderSizePixel = 0,
-    ClipsDescendants = false,
-}, barTrack)
-addCorner(barFill, 999)
-addGradient(barFill, { Theme.ember, Theme.emberSoft, Theme.violet }, 0)
-addStroke(barFill, Theme.ember, 1, 0.4)
+local percentLabel = label({
+	Text = "0%",
+	Font = Enum.Font.GothamBlack,
+	TextSize = 22,
+	TextColor3 = C.Gold,
+	TextXAlignment = Enum.TextXAlignment.Right,
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -24, 0, 203),
+	Size = UDim2.fromOffset(100, 26),
+}, card)
 
-local shimmer = make("Frame", {
-    Size = UDim2.new(0, 30, 1, 0),
-    Position = UDim2.new(0, -30, 0, 0),
-    BackgroundColor3 = Color3.new(1, 1, 1),
-    BackgroundTransparency = 0.72,
-    BorderSizePixel = 0,
-}, barFill)
-addCorner(shimmer, 999)
+-- loading bar --------------------------------------------------
+local track = new("Frame", {
+	Position = UDim2.fromOffset(22, 240),
+	Size = UDim2.new(1, -44, 0, 16),
+	BackgroundColor3 = C.White,
+	BackgroundTransparency = 0.9,
+	BorderSizePixel = 0,
+}, card)
+round(track, FULL)
+outline(track, C.White, 1, 0.85)
 
-make("TextLabel", {
-    Size = UDim2.new(0, 180, 0, 10),
-    Position = UDim2.new(0, 12, 0, 174),
-    BackgroundTransparency = 1,
-    Text = "KURUMI MOBILE  ·  " .. Config.version,
-    TextColor3 = Theme.muted,
-    TextSize = 6,
-    Font = Enum.Font.GothamBold,
-    TextXAlignment = Enum.TextXAlignment.Left,
-}, content)
-make("TextLabel", {
-    Size = UDim2.new(0, 110, 0, 10),
-    Position = UDim2.new(1, -122, 0, 174),
-    BackgroundTransparency = 1,
-    Text = "be kind to the 1%",
-    TextColor3 = Theme.muted,
-    TextSize = 6,
-    Font = Enum.Font.GothamMedium,
-    TextXAlignment = Enum.TextXAlignment.Right,
-}, content)
+local fill = new("Frame", {
+	Size = UDim2.fromScale(0, 1),
+	BackgroundColor3 = C.White,
+	BorderSizePixel = 0,
+}, track)
+round(fill, FULL)
+local fillGrad = gradient(fill, ColorSequence.new({
+	ColorSequenceKeypoint.new(0, C.Red),
+	ColorSequenceKeypoint.new(0.25, C.Gold),
+	ColorSequenceKeypoint.new(0.5, C.Green),
+	ColorSequenceKeypoint.new(0.75, C.Gold),
+	ColorSequenceKeypoint.new(1, C.Red),
+}), 0)
 
---=====================================================================
--- 8. RITUAL STATE & LOGIC
---=====================================================================
-local BootDuration = math.max(0.1, Config.durations.boot)
-local GlideDuration = math.max(1, Config.durations.glide)
-local StallDuration = math.max(1, Config.durations.stall)
-local GlideStart = BootDuration
-local StallStart = GlideStart + GlideDuration
-local FinishLine = StallStart + StallDuration
-local phrases = {
-    BOOT = { index = "PHASE I  ·  SUMMONING", pill = "SUMMONING", color = Theme.emberSoft },
-    GLIDE = { index = "PHASE II  ·  HYDRO GLIDE", pill = "HYDRO GLIDE", color = Theme.hydro },
-    STALL = { index = "PHASE III  ·  HYPER-STALL", pill = "HYPER-STALL", color = Theme.violet },
-    COMPLETE = { index = "PHASE IV  ·  COMPLETE", pill = "COMPLETE", color = Theme.ecto },
-}
-local ritual = {
-    elapsed = 0,
-    paused = false,
-    done = false,
-    thoughtClock = 0,
-    nextThoughtIn = 0.35,
-}
+local tip = label({
+	Text = "❄",
+	TextSize = 22,
+	TextXAlignment = Enum.TextXAlignment.Center,
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(0, 0, 0.5, 0),
+	Size = UDim2.fromOffset(26, 26),
+	ZIndex = 3,
+}, track)
+
+local elapsedLabel = label({
+	Text = "Elapsed 00:00",
+	Font = Enum.Font.Gotham,
+	TextSize = 12,
+	TextColor3 = C.Muted,
+	Position = UDim2.fromOffset(24, 266),
+	Size = UDim2.new(0.5, -24, 0, 16),
+}, card)
+
+local executorName = "Unknown"
+pcall(function()
+	local n, v = identifyexecutor()
+	executorName = tostring(n) .. (v and (" " .. tostring(v)) or "")
+end)
+
+label({
+	Text = "Executor: " .. executorName,
+	Font = Enum.Font.Gotham,
+	TextSize = 12,
+	TextColor3 = C.Muted,
+	TextXAlignment = Enum.TextXAlignment.Right,
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -24, 0, 266),
+	Size = UDim2.new(0.5, -24, 0, 16),
+	TextTruncate = Enum.TextTruncate.AtEnd,
+}, card)
+
+-- info chips ---------------------------------------------------
+local chipRow = new("Frame", {
+	Position = UDim2.fromOffset(0, 426),
+	Size = UDim2.new(1, 0, 0, 30),
+	BackgroundTransparency = 1,
+}, container)
+new("UIListLayout", {
+	FillDirection = Enum.FillDirection.Horizontal,
+	HorizontalAlignment = Enum.HorizontalAlignment.Center,
+	VerticalAlignment = Enum.VerticalAlignment.Center,
+	SortOrder = Enum.SortOrder.LayoutOrder,
+	Padding = UDim.new(0, 8),
+}, chipRow)
+
+local function chip(order)
+	local c = new("TextLabel", {
+		LayoutOrder = order,
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, 30),
+		BackgroundColor3 = C.Card,
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+		Font = Enum.Font.GothamBold,
+		TextSize = 12,
+		TextColor3 = C.Snow,
+		RichText = true,
+		Text = "",
+	}, chipRow)
+	round(c, FULL)
+	outline(c, C.White, 1, 0.85)
+	new("UIPadding", {
+		PaddingLeft = UDim.new(0, 14),
+		PaddingRight = UDim.new(0, 14),
+	}, c)
+	return c
+end
+
+local function setChip(c, name, value)
+	c.Text = string.format('<font color="rgb(255,209,102)">%s</font>  %s', name, tostring(value))
+end
+
+local chipPlayers = chip(1)
+local chipPlace = chip(2)
+local chipFps = chip(3)
+setChip(chipPlayers, "PLAYERS", "...")
+setChip(chipPlace, "PLACE", tostring(game.PlaceId))
+setChip(chipFps, "FPS", "--")
+
+label({
+	Text = "Made with love by " .. CONFIG.Title .. "  |  Happy Holidays!",
+	Font = Enum.Font.Gotham,
+	TextSize = 12,
+	TextColor3 = C.Muted,
+	TextTransparency = 0.25,
+	TextXAlignment = Enum.TextXAlignment.Center,
+	Position = UDim2.fromOffset(0, 466),
+	Size = UDim2.new(1, 0, 0, 18),
+}, container)
+
+-- close button -------------------------------------------------
+local closeBtn
+if CONFIG.AllowClose then
+	closeBtn = new("TextButton", {
+		Name = "Close",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -18, 0, 80),
+		Size = UDim2.fromOffset(34, 34),
+		BackgroundColor3 = C.Card,
+		BackgroundTransparency = 0.15,
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Font = Enum.Font.GothamBlack,
+		Text = "X",
+		TextSize = 14,
+		TextColor3 = C.Snow,
+		ZIndex = 10,
+	}, root)
+	round(closeBtn, FULL)
+	outline(closeBtn, C.White, 1, 0.8)
+end
+
+-- ================================================================
+--  LIFECYCLE
+-- ================================================================
+local api = {}
+local alive = true
+local finished = false
 local connections = {}
 
-local function percentAt(elapsed)
-    if elapsed <= GlideStart then
-        return (math.clamp(elapsed / BootDuration, 0, 1)) * 2
-    elseif elapsed <= StallStart then
-        local progress = (elapsed - GlideStart) / GlideDuration
-        return 2 + math.clamp(progress, 0, 1) * 97
-    elseif elapsed < FinishLine then
-        local progress = (elapsed - StallStart) / StallDuration
-        return 99 + math.clamp(progress, 0, 1) * 0.99
-    end
-    return 100
+local function destroy()
+	if not alive then
+		return
+	end
+	alive = false
+	for _, c in ipairs(connections) do
+		pcall(function()
+			c:Disconnect()
+		end)
+	end
+	pcall(function()
+		gui:Destroy()
+	end)
+	if env.OriLoader == api then
+		env.OriLoader = nil
+	end
+end
+api.Destroy = destroy
+env.OriLoader = api
+
+mount(gui)
+
+-- responsive scale (phones / small windows)
+local function rescale()
+	local s = root.AbsoluteSize
+	uiScale.Scale = math.clamp(math.min(s.X / 640, s.Y / 560), 0.42, 1.3)
+end
+rescale()
+table.insert(connections, root:GetPropertyChangedSignal("AbsoluteSize"):Connect(rescale))
+
+if closeBtn then
+	table.insert(connections, closeBtn.Activated:Connect(destroy))
+	table.insert(connections, closeBtn.MouseEnter:Connect(function()
+		TweenService:Create(closeBtn, TweenInfo.new(0.15), { BackgroundColor3 = C.Red, BackgroundTransparency = 0 }):Play()
+	end))
+	table.insert(connections, closeBtn.MouseLeave:Connect(function()
+		TweenService:Create(closeBtn, TweenInfo.new(0.15), { BackgroundColor3 = C.Card, BackgroundTransparency = 0.15 }):Play()
+	end))
 end
 
-local function phaseAt(elapsed)
-    if elapsed < GlideStart then
-        return "BOOT"
-    elseif elapsed < StallStart then
-        return "GLIDE"
-    elseif elapsed < FinishLine then
-        return "STALL"
-    end
-    return "COMPLETE"
-end
+-- intro animation
+TweenService:Create(root, TweenInfo.new(0.7, Enum.EasingStyle.Quad), { GroupTransparency = 0 }):Play()
+TweenService:Create(container, TweenInfo.new(1, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+	Position = UDim2.new(0.5, 0, 0.53, 14),
+}):Play()
 
-local function setStatus(thought)
-    statusLabel.Text = thought
-    statusLabel.TextTransparency = 0.35
-    TweenService:Create(
-        statusLabel,
-        TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-        { TextTransparency = 0 }
-    ):Play()
-end
-
---=====================================================================
--- 9. DRAGGING SUPPORT
---=====================================================================
-local dragging = false
-local dragStart, startPos
-
-topBar.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        dragging = true
-        dragStart = input.Position
-        startPos = anchor.Position
-        input.Changed:Connect(function()
-            if input.UserInputState == Enum.UserInputState.End then
-                dragging = false
-            end
-        end)
-    end
+-- ================================================================
+--  LIVE INFO (avatar / game)
+-- ================================================================
+task.spawn(function()
+	local ok, content = pcall(function()
+		return Players:GetUserThumbnailAsync(
+			LocalPlayer.UserId,
+			Enum.ThumbnailType.HeadShot,
+			Enum.ThumbnailSize.Size420x420
+		)
+	end)
+	if ok and content and alive then
+		avatar.Image = content
+	end
 end)
 
-UserInputService.InputChanged:Connect(function(input)
-    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-        local delta = input.Position - dragStart
-        anchor.Position = UDim2.new(
-            startPos.X.Scale,
-            startPos.X.Offset + delta.X,
-            startPos.Y.Scale,
-            startPos.Y.Offset + delta.Y
-        )
-    end
+task.spawn(function()
+	local name
+	if game.PlaceId ~= 0 then
+		local ok, info = pcall(function()
+			return MarketplaceService:GetProductInfo(game.PlaceId)
+		end)
+		if ok and info and info.Name and info.Name ~= "" then
+			name = info.Name
+		end
+	end
+	if not name or name == "" then
+		name = game.Name
+	end
+	if not name or name == "" then
+		name = "Unknown Experience"
+	end
+	if alive then
+		gameLabel.Text = name
+	end
 end)
 
---=====================================================================
--- 10. MAIN LOOP
---=====================================================================
-local streams = {
-    BOOT = createThoughtStream(Thoughts.BOOT, setStatus),
-    GLIDE = createThoughtStream(Thoughts.GLIDE, setStatus),
-    STALL = createThoughtStream(Thoughts.STALL, setStatus),
-    COMPLETE = createThoughtStream(Thoughts.COMPLETE, setStatus),
-}
+-- ================================================================
+--  PROGRESS LOGIC  (0 -> 99 in FillTime, hold, then 100)
+-- ================================================================
+local startClock = os.clock()
+local TOTAL = CONFIG.FillTime + CONFIG.HoldTime
 
-local lastTick = tick()
-local shimmerTween = TweenService:Create(
-    shimmer,
-    TweenInfo.new(1.4, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1),
-    { Position = UDim2.new(1, 0, 0, 0) }
-)
-shimmerTween:Play()
+local function progressAt(elapsed)
+	if elapsed >= TOTAL then
+		return 100
+	end
+	if elapsed >= CONFIG.FillTime then
+		return CONFIG.HoldPercent
+	end
+	local a = elapsed / CONFIG.FillTime
+	local eased = -(math.cos(math.pi * a) - 1) / 2
+	return CONFIG.HoldPercent * (a * 0.5 + eased * 0.5)
+end
+
+local currentMessage = LOADING_MESSAGES[1]
+
+-- rotating status text ("Please Wait", "Loading Assets", ...)
+task.spawn(function()
+	local i = 0
+	while alive and not finished do
+		local list = ((os.clock() - startClock) < CONFIG.FillTime) and LOADING_MESSAGES or HOLD_MESSAGES
+		i = (i % #list) + 1
+		currentMessage = list[i]
+
+		statusLabel.TextTransparency = 1
+		statusLabel.Position = STATUS_POS + UDim2.fromOffset(0, 8)
+		TweenService:Create(statusLabel, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			TextTransparency = 0,
+			Position = STATUS_POS,
+		}):Play()
+		task.wait(2.6)
+
+		if not alive or finished then
+			break
+		end
+		TweenService:Create(statusLabel, TweenInfo.new(0.25), {
+			TextTransparency = 1,
+			Position = STATUS_POS - UDim2.fromOffset(0, 8),
+		}):Play()
+		task.wait(0.28)
+	end
+end)
+
+local function finish()
+	task.wait(0.4)
+	if not alive then
+		return
+	end
+	currentMessage = "Complete! Merry Christmas"
+	statusLabel.Text = currentMessage
+	statusLabel.TextTransparency = 0
+	statusLabel.TextColor3 = C.Green
+	spinner.Visible = false
+	statusLabel.Position = UDim2.fromOffset(24, 205)
+	percentLabel.Text = "100%"
+
+	task.wait(1.6)
+	if not alive then
+		return
+	end
+	TweenService:Create(root, TweenInfo.new(0.8, Enum.EasingStyle.Quad), { GroupTransparency = 1 }):Play()
+	task.wait(0.9)
+	destroy()
+	if type(CONFIG.OnFinish) == "function" then
+		task.spawn(CONFIG.OnFinish)
+	end
+end
+
+-- ================================================================
+--  RENDER LOOP
+-- ================================================================
+local frames, fpsClock = 0, os.clock()
+local playersClock = -10
 
 table.insert(connections, RunService.Heartbeat:Connect(function(dt)
-    if ritual.paused then
-        lastTick = tick()
-        return
-    end
+	if not alive then
+		return
+	end
+	local now = os.clock()
+	local t = now - startClock
 
-    local now = tick()
-    local realDt = (now - lastTick) * Config.demo.timeScale
-    lastTick = now
+	-- snow
+	for _, f in ipairs(flakes) do
+		f.y = f.y + f.speed * dt
+		if f.y > 1.05 then
+			f.y = -0.05
+			f.x = math.random()
+		end
+		f.obj.Position = UDim2.new(f.x + math.sin(t * f.freq + f.phase) * f.amp, 0, f.y, 0)
+	end
 
-    if not ritual.done then
-        ritual.elapsed = math.min(FinishLine, ritual.elapsed + realDt)
-    end
+	-- twinkling stars + bulbs
+	for _, s in ipairs(stars) do
+		s.obj.BackgroundTransparency = 0.25 + (0.5 + 0.5 * math.sin(t * s.rate + s.phase)) * 0.7
+	end
+	for _, b in ipairs(bulbs) do
+		local k = 0.5 + 0.5 * math.sin(t * 2.4 + b.phase)
+		b.bulb.BackgroundTransparency = 0.02 + (1 - k) * 0.3
+		b.glow.BackgroundTransparency = 0.6 + (1 - k) * 0.35
+	end
 
-    local currentPercent = percentAt(ritual.elapsed)
-    local currentPhase = phaseAt(ritual.elapsed)
+	-- animated gradients
+	titleGrad.Offset = Vector2.new(math.sin(t * 0.9) * 0.45, 0)
+	cardStrokeGrad.Rotation = (t * 60) % 360
+	ringGrad.Rotation = (-t * 90) % 360
+	fillGrad.Offset = Vector2.new(math.sin(t * 1.4) * 0.4, 0)
+	spinGrad.Rotation = (t * 420) % 360
+	liveDot.BackgroundTransparency = 0.5 - 0.5 * math.sin(t * 4)
+	tagline.TextTransparency = 0.1 + (0.5 + 0.5 * math.sin(t * 2)) * 0.3
 
-    local phraseData = phrases[currentPhase] or phrases.COMPLETE
-    phaseIndexLabel.Text = phraseData.index
-    phasePillLabel.Text = phraseData.pill
-    phasePill.BackgroundColor3 = phraseData.color
-    
-    local alpha = math.clamp(currentPercent / 100, 0, 1)
-    barFill.Size = UDim2.new(alpha, 0, 1, 0)
-    percentLabel.Text = string.format("%.2f%%", currentPercent)
+	-- progress
+	local p = progressAt(t)
+	fill.Size = UDim2.fromScale(p / 100, 1)
+	tip.Position = UDim2.new(math.clamp(p / 100, 0.02, 0.985), 0, 0.5, 0)
+	tip.Rotation = (t * 120) % 360
 
-    ritual.thoughtClock = ritual.thoughtClock + realDt
-    if ritual.thoughtClock >= ritual.nextThoughtIn and currentPhase ~= "COMPLETE" then
-        ritual.thoughtClock = 0
-        ritual.nextThoughtIn = math.random(Config.thoughts.minDelay * 10, Config.thoughts.maxDelay * 10) / 10
-        local activeStream = streams[currentPhase]
-        if activeStream then
-            activeStream.next()
-        end
-    end
+	if not finished then
+		percentLabel.Text = string.format("%d%%", math.floor(p))
+		statusLabel.Text = currentMessage .. string.rep(".", math.floor(t * 2.5) % 4)
+		elapsedLabel.Text = "Elapsed " .. fmtTime(t)
+	end
 
-    if currentPhase == "COMPLETE" and not ritual.done then
-        ritual.done = true
-        streams.COMPLETE.next()
-    end
+	if t >= TOTAL and not finished then
+		finished = true
+		task.spawn(finish)
+	end
+
+	-- fps + players
+	frames = frames + 1
+	if now - fpsClock >= 0.5 then
+		setChip(chipFps, "FPS", math.floor(frames / (now - fpsClock) + 0.5))
+		frames = 0
+		fpsClock = now
+	end
+	if now - playersClock >= 2 then
+		playersClock = now
+		setChip(chipPlayers, "PLAYERS", #Players:GetPlayers() .. "/" .. tostring(Players.MaxPlayers))
+	end
 end))
-
-print("🎃 Kurumi Mobile Edition with Player Info loaded successfully.")
