@@ -1,11 +1,11 @@
 --[[
-    ORI OFFICIAL  |  Christmas Loading Screen
+    ORI OFFICIAL  |  Christmas Loading Screen (Mobile + PC)
     -----------------------------------------------------------------
     Paste this into your executor and run it.
 
     Detects automatically:
-      * your avatar (headshot)      * display name / username / id
-      * the game you are playing    * players, place id, fps, executor
+- your avatar (headshot)      * display name / username / id
+- the game you are playing    * players, place id, fps, executor
 
     Loading bar:  0% -> 99% in 30 seconds, then it stays on 99% for
     8 minutes (480s) before finishing. Change it in CONFIG below.
@@ -17,14 +17,14 @@
 ]]
 
 local CONFIG = {
-	Title       = "Ori Official",
-	Tagline     = "MERRY CHRISTMAS EDITION",
-	FillTime    = 30,    -- seconds to reach HoldPercent
-	HoldPercent = 99,    -- the bar stalls on this number...
-	HoldTime    = 480,   -- ...for this many seconds (8 minutes)
-	SnowFlakes  = 55,    -- lower this on weak devices
-	AllowClose  = true,  -- shows the X button (top right)
-	OnFinish    = function()
+	Title          = "Ori Official",
+	Tagline        = "MERRY CHRISTMAS EDITION",
+	FillTime       = 30,    -- seconds to reach HoldPercent
+	HoldPercent    = 99,    -- the bar stalls on this number...
+	HoldTime       = 480,   -- ...for this many seconds (8 minutes)
+	SnowFlakes     = 55,    -- lower this on weak devices
+	MobileFlakes   = 25,    -- flake cap on narrow/mobile screens
+	OnFinish       = function()
 		-- your main script goes here
 	end,
 }
@@ -246,6 +246,7 @@ for i = 1, CONFIG.SnowFlakes do
 		freq = 0.6 + math.random() * 1.2,
 		phase = math.random() * 6.28,
 		amp = 0.004 + math.random() * 0.012,
+		active = true,
 	}
 end
 
@@ -362,7 +363,7 @@ end
 local container = new("Frame", {
 	Name = "Container",
 	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.new(0.5, 0, 0.6, 14),
+	Position = UDim2.new(0.5, 0, 0.58, 12),
 	Size = UDim2.fromOffset(560, 490),
 	BackgroundTransparency = 1,
 	ZIndex = 6,
@@ -578,6 +579,7 @@ local statusLabel = label({
 	TextSize = 17,
 	Position = STATUS_POS,
 	Size = UDim2.new(1, -160, 0, 22),
+	TextTruncate = Enum.TextTruncate.AtEnd,
 }, card)
 
 local percentLabel = label({
@@ -632,7 +634,7 @@ local elapsedLabel = label({
 	TextSize = 12,
 	TextColor3 = C.Muted,
 	Position = UDim2.fromOffset(24, 266),
-	Size = UDim2.new(0.5, -24, 0, 16),
+	Size = UDim2.new(0.45, -24, 0, 16),
 }, card)
 
 local executorName = "Unknown"
@@ -649,7 +651,7 @@ label({
 	TextXAlignment = Enum.TextXAlignment.Right,
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.new(1, -24, 0, 266),
-	Size = UDim2.new(0.5, -24, 0, 16),
+	Size = UDim2.new(0.55, -24, 0, 16),
 	TextTruncate = Enum.TextTruncate.AtEnd,
 }, card)
 
@@ -712,28 +714,6 @@ label({
 	Size = UDim2.new(1, 0, 0, 18),
 }, container)
 
--- close button -------------------------------------------------
-local closeBtn
-if CONFIG.AllowClose then
-	closeBtn = new("TextButton", {
-		Name = "Close",
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -18, 0, 80),
-		Size = UDim2.fromOffset(34, 34),
-		BackgroundColor3 = C.Card,
-		BackgroundTransparency = 0.15,
-		BorderSizePixel = 0,
-		AutoButtonColor = false,
-		Font = Enum.Font.GothamBlack,
-		Text = "X",
-		TextSize = 14,
-		TextColor3 = C.Snow,
-		ZIndex = 10,
-	}, root)
-	round(closeBtn, FULL)
-	outline(closeBtn, C.White, 1, 0.8)
-end
-
 -- ================================================================
 --  LIFECYCLE
 -- ================================================================
@@ -764,28 +744,40 @@ env.OriLoader = api
 
 mount(gui)
 
--- responsive scale (phones / small windows)
+-- responsive scale & mobile adaptation
+local isPortrait = false
+local targetYScale = 0.53
+
 local function rescale()
 	local s = root.AbsoluteSize
-	uiScale.Scale = math.clamp(math.min(s.X / 640, s.Y / 560), 0.42, 1.3)
+	local w, h = math.max(s.X, 1), math.max(s.Y, 1)
+	isPortrait = h > w
+
+	local widthRatio = (w - 24) / 560
+	local heightRatio = (h - 48) / 490
+	local baseScale = math.min(widthRatio, heightRatio)
+	if isPortrait then
+		baseScale = math.min(baseScale, (w - 20) / 560)
+	end
+	uiScale.Scale = math.clamp(baseScale, 0.38, 1.35)
+
+	targetYScale = isPortrait and 0.52 or 0.53
+	container.Position = UDim2.new(0.5, 0, targetYScale, 12)
+
+	local maxActiveFlakes = isPortrait and CONFIG.MobileFlakes or CONFIG.SnowFlakes
+	for idx, f in ipairs(flakes) do
+		local shouldShow = idx <= maxActiveFlakes
+		f.active = shouldShow
+		f.obj.Visible = shouldShow
+	end
 end
 rescale()
 table.insert(connections, root:GetPropertyChangedSignal("AbsoluteSize"):Connect(rescale))
 
-if closeBtn then
-	table.insert(connections, closeBtn.Activated:Connect(destroy))
-	table.insert(connections, closeBtn.MouseEnter:Connect(function()
-		TweenService:Create(closeBtn, TweenInfo.new(0.15), { BackgroundColor3 = C.Red, BackgroundTransparency = 0 }):Play()
-	end))
-	table.insert(connections, closeBtn.MouseLeave:Connect(function()
-		TweenService:Create(closeBtn, TweenInfo.new(0.15), { BackgroundColor3 = C.Card, BackgroundTransparency = 0.15 }):Play()
-	end))
-end
-
 -- intro animation
 TweenService:Create(root, TweenInfo.new(0.7, Enum.EasingStyle.Quad), { GroupTransparency = 0 }):Play()
 TweenService:Create(container, TweenInfo.new(1, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
-	Position = UDim2.new(0.5, 0, 0.53, 14),
+	Position = UDim2.new(0.5, 0, targetYScale, 12),
 }):Play()
 
 -- ================================================================
@@ -912,12 +904,14 @@ table.insert(connections, RunService.Heartbeat:Connect(function(dt)
 
 	-- snow
 	for _, f in ipairs(flakes) do
-		f.y = f.y + f.speed * dt
-		if f.y > 1.05 then
-			f.y = -0.05
-			f.x = math.random()
+		if f.active then
+			f.y = f.y + f.speed * dt
+			if f.y > 1.05 then
+				f.y = -0.05
+				f.x = math.random()
+			end
+			f.obj.Position = UDim2.new(f.x + math.sin(t * f.freq + f.phase) * f.amp, 0, f.y, 0)
 		end
-		f.obj.Position = UDim2.new(f.x + math.sin(t * f.freq + f.phase) * f.amp, 0, f.y, 0)
 	end
 
 	-- twinkling stars + bulbs
